@@ -16,6 +16,35 @@ public enum CommandBuilder {
         ]
     }
 
+    public static func previewDownloadArguments(url: String, outputTemplate: String) -> [String] {
+        [
+            "--no-playlist",
+            "--no-warnings",
+            "--no-colors",
+            "--newline",
+            "--progress",
+            "--no-part",
+            "-f", "b[height<=480][ext=mp4]/bv*[height<=480][ext=mp4]+ba[ext=m4a]/b[height<=480]/best[height<=480]/best",
+            "--merge-output-format", "mp4",
+            "-o", outputTemplate,
+            url
+        ]
+    }
+
+    public static func previewTranscodeArguments(inputPath: String, outputPath: String, copyStreams: Bool) -> [String] {
+        var args = ["-y", "-hide_banner", "-i", inputPath]
+        if copyStreams {
+            args.append(contentsOf: ["-c", "copy"])
+        } else {
+            args.append(contentsOf: [
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "128k"
+            ])
+        }
+        args.append(contentsOf: ["-movflags", "+faststart", outputPath])
+        return args
+    }
+
     public static func downloadArguments(
         url: String,
         outputTemplate: String,

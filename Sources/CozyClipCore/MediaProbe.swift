@@ -66,6 +66,43 @@ public enum MediaProbe {
         return Double(total) / Double(data.count)
     }
 
+    public static func codecInfo(path: String, ffprobe: String?) -> (video: String?, audio: String?) {
+        guard let ffprobe else { return (nil, nil) }
+        let session = ProcessSession()
+        guard let result = try? session.run(
+            executable: ffprobe,
+            arguments: [
+                "-v", "error",
+                "-show_entries", "stream=codec_type,codec_name",
+                "-of", "csv=p=0",
+                path
+            ]
+        ), result.exitCode == 0 else {
+            return (nil, nil)
+        }
+
+        var video: String?
+        var audio: String?
+        for line in result.stdout.split(separator: "\n") {
+            let parts = line.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count >= 2 else { continue }
+            if parts[1] == "video" { video = parts[0] }
+            if parts[1] == "audio" { audio = parts[0] }
+            if parts[0] == "video" { video = parts[1] }
+            if parts[0] == "audio" { audio = parts[1] }
+        }
+        return (video, audio)
+    }
+
+    public static func isAVPlayerLocalFile(path: String, ffprobe: String?) -> Bool {
+        let codecs = codecInfo(path: path, ffprobe: ffprobe)
+        let video = (codecs.video ?? "").lowercased()
+        let audio = (codecs.audio ?? "").lowercased()
+        let videoOK = video.contains("h264") || video.contains("avc")
+        let audioOK = audio.isEmpty || audio.contains("aac") || audio.contains("mp4a")
+        return videoOK && audioOK
+    }
+
     public static func videoInfo(path: String, ffprobe: String?) -> (width: Int?, height: Int?, fps: Double?) {
         guard let ffprobe else { return (nil, nil, nil) }
         let session = ProcessSession()

@@ -47,6 +47,60 @@ public final class ExportPipeline: @unchecked Sendable {
         session.cancel()
     }
 
+    public func downloadLocalPreview(url: URL, cacheDirectory: URL) throws -> URL {
+        guard let ytdlp = tools.ytdlp, let ffmpeg = tools.ffmpeg else {
+            throw CozyClipError.missingTools(tools.statusText)
+        }
+
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+        let workDirectory = cacheDirectory.appendingPathComponent("work-\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: workDirectory, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: workDirectory) }
+
+        let download = try session.run(
+            executable: ytdlp,
+            arguments: CommandBuilder.previewDownloadArguments(
+                url: url.absoluteString,
+                outputTemplate: workDirectory.appendingPathComponent("preview.%(ext)s").path
+            )
+        )
+        if download.exitCode != 0 {
+            throw CozyClipError.processFailed(Self.friendlyToolError(download, fallback: "Could not download a local preview."))
+        }
+        guard let downloaded = Self.firstMediaFile(in: workDirectory) else {
+            throw CozyClipError.exportFailed("Preview download finished without a media file.")
+        }
+
+        let output = cacheDirectory.appendingPathComponent("preview-\(UUID().uuidString).mp4")
+        let copyStreams = MediaProbe.isAVPlayerLocalFile(path: downloaded.path, ffprobe: tools.ffprobe)
+        let encode = try session.run(
+            executable: ffmpeg,
+            arguments: CommandBuilder.previewTranscodeArguments(
+                inputPath: downloaded.path,
+                outputPath: output.path,
+                copyStreams: copyStreams
+            )
+        )
+        if encode.exitCode != 0 || !fileManager.fileExists(atPath: output.path) {
+            if copyStreams {
+                let retry = try session.run(
+                    executable: ffmpeg,
+                    arguments: CommandBuilder.previewTranscodeArguments(
+                        inputPath: downloaded.path,
+                        outputPath: output.path,
+                        copyStreams: false
+                    )
+                )
+                if retry.exitCode == 0, fileManager.fileExists(atPath: output.path) {
+                    return output
+                }
+            }
+            throw CozyClipError.exportFailed(Self.friendlyToolError(encode, fallback: "Could not prepare a local preview."))
+        }
+        return output
+    }
+
     public func fetchMetadata(url: URL) throws -> MediaMetadata {
         guard let ytdlp = tools.ytdlp else {
             throw CozyClipError.missingTools(tools.statusText)

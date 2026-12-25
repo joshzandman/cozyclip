@@ -66,4 +66,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("CozyClipPreview", isDirectory: true)
+        try? FileManager.default.removeItem(at: cache)
+    }
 }

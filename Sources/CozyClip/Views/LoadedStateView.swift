@@ -30,6 +30,7 @@ private struct LoadedStateContent: View {
         .padding(.horizontal, 18)
         .padding(.top, 10)
         .padding(.bottom, 12)
+        .onAppear { model.resignTextFocus() }
     }
 
     private var preview: some View {
@@ -38,10 +39,11 @@ private struct LoadedStateContent: View {
             if !player.isReady {
                 VStack(spacing: 8) {
                     ProgressView()
-                    Text(player.loadError ?? "Loading preview…")
+                    Text(player.loadError ?? player.previewStatus)
                         .font(.system(size: 12))
                         .foregroundStyle(.white.opacity(0.85))
                 }
+                .allowsHitTesting(false)
             }
             previewChrome
         }
@@ -57,7 +59,7 @@ private struct LoadedStateContent: View {
     private var previewChrome: some View {
         HStack(spacing: 10) {
             Button {
-                player.togglePlayback()
+                model.togglePlayback()
             } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 11, weight: .bold))

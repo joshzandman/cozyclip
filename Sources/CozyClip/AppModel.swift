@@ -29,18 +29,34 @@ final class AppModel: ObservableObject {
 
     let player = PlayerController()
 
-    private var fetchSession: ProcessSession?
     private var pipeline: ExportPipeline?
+    private var previewPipeline: ExportPipeline?
     private var exportTask: Task<Void, Never>?
+    private var previewTask: Task<Void, Never>?
     private let progressRelay = ExportProgressRelay()
+    private var previewCacheDirectory: URL
+    private var localPreviewURL: URL?
+    private var keyboardMonitor: Any?
 
     init() {
         destinationFolder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Downloads")
+        previewCacheDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CozyClipPreview", isDirectory: true)
         progressRelay.model = self
         refreshTools()
+        player.onRemotePreviewFailed = { [weak self] in
+            self?.prepareLocalPreviewFallback()
+        }
+        installKeyboardMonitor()
         if let previewPath = Self.previewFileArgument() {
             loadLocalPreview(URL(fileURLWithPath: previewPath))
+        }
+    }
+
+    deinit {
+        if let keyboardMonitor {
+            NSEvent.removeMonitor(keyboardMonitor)
         }
     }
 
@@ -74,7 +90,8 @@ final class AppModel: ObservableObject {
                 fps: info.fps,
                 previewURL: url,
                 previewHeaders: [:],
-                webpageURL: url
+                webpageURL: url,
+                needsLocalPreview: false
             )
             applyMetadata(metadata)
         } catch {
@@ -121,6 +138,10 @@ final class AppModel: ObservableObject {
         return "1s"
     }
 
+    var videoLoaded: Bool {
+        phase == .loaded && metadata != nil
+    }
+
     func refreshTools() {
         tools = DependencyLocator.locate()
     }
@@ -139,6 +160,7 @@ final class AppModel: ObservableObject {
 
         phase = .fetching
         isFetching = true
+        resignTextFocus()
         let tools = self.tools
         Task {
             do {
@@ -158,6 +180,7 @@ final class AppModel: ObservableObject {
 
     func resetToEmpty() {
         cancelExport()
+        cancelPreviewFallback()
         player.reset()
         metadata = nil
         completedFile = nil
@@ -165,6 +188,7 @@ final class AppModel: ObservableObject {
         phase = .empty
         isFetching = false
         trim = TrimRange(start: 0, end: 1, mediaDuration: 1)
+        cleanupPreviewCache()
     }
 
     func updateIn(_ time: Double) {
@@ -184,6 +208,12 @@ final class AppModel: ObservableObject {
         player.scrub(to: clamped)
     }
 
+    func togglePlayback() {
+        guard videoLoaded else { return }
+        resignTextFocus()
+        player.togglePlayback()
+    }
+
     func chooseFolder() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -200,7 +230,7 @@ final class AppModel: ObservableObject {
     func downloadClip() {
         guard let metadata else { return }
         refreshTools()
-        if metadata.previewURL.isFileURL {
+        if metadata.webpageURL.isFileURL {
             guard tools.ffmpeg != nil else {
                 errorMessage = tools.statusText
                 return
@@ -232,11 +262,11 @@ final class AppModel: ObservableObject {
         exportTask = Task {
             do {
                 let relay = progressRelay
-                let localFile = metadata.previewURL.isFileURL ? metadata.previewURL : nil
+                let localSource = metadata.webpageURL.isFileURL ? metadata.webpageURL : nil
                 let file = try await Task.detached(priority: .userInitiated) {
-                    if let localFile {
+                    if let localSource {
                         return try pipeline.exportLocalFile(
-                            input: localFile,
+                            input: localSource,
                             title: request.title,
                             trim: request.trim,
                             fade: request.fade,
@@ -281,15 +311,104 @@ final class AppModel: ObservableObject {
     func backToEditor() {
         completedFile = nil
         phase = metadata == nil ? .empty : .loaded
+        resignTextFocus()
+    }
+
+    func resignTextFocus() {
+        NSApp.keyWindow?.makeFirstResponder(nil)
+    }
+
+    func cleanupPreviewCache() {
+        try? FileManager.default.removeItem(at: previewCacheDirectory)
+        localPreviewURL = nil
     }
 
     private func applyMetadata(_ metadata: MediaMetadata) {
+        cancelPreviewFallback()
+        cleanupPreviewCache()
         self.metadata = metadata
         trim = TrimRange(start: 0, end: metadata.duration, mediaDuration: metadata.duration)
-        player.load(url: metadata.previewURL, headers: metadata.previewHeaders, duration: metadata.duration)
-        player.updateTrim(start: trim.start, end: trim.end)
         isFetching = false
         phase = .loaded
+        resignTextFocus()
+
+        if metadata.needsLocalPreview || metadata.previewURL == nil {
+            prepareLocalPreviewFallback()
+        } else if let previewURL = metadata.previewURL {
+            player.load(url: previewURL, headers: metadata.previewHeaders, duration: metadata.duration)
+            player.updateTrim(start: trim.start, end: trim.end)
+        }
+    }
+
+    private func prepareLocalPreviewFallback() {
+        guard let metadata, !metadata.webpageURL.isFileURL else { return }
+        if localPreviewURL != nil { return }
+        if previewTask != nil { return }
+        player.previewStatus = "Preparing a local preview…"
+        player.loadError = nil
+        let tools = self.tools
+        let cache = previewCacheDirectory
+        let pageURL = metadata.webpageURL
+        let duration = metadata.duration
+        previewPipeline = ExportPipeline(tools: tools)
+        previewTask = Task {
+            do {
+                let file = try await Task.detached(priority: .userInitiated) {
+                    try ExportPipeline(tools: tools).downloadLocalPreview(url: pageURL, cacheDirectory: cache)
+                }.value
+                guard !Task.isCancelled else { return }
+                localPreviewURL = file
+                previewTask = nil
+                previewPipeline = nil
+                player.load(url: file, headers: [:], duration: duration)
+                player.updateTrim(start: trim.start, end: trim.end)
+            } catch {
+                previewTask = nil
+                previewPipeline = nil
+                if (error as? CozyClipError) != .cancelled {
+                    player.loadError = error.localizedDescription
+                    player.previewStatus = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func cancelPreviewFallback() {
+        previewPipeline?.cancel()
+        previewTask?.cancel()
+        previewPipeline = nil
+        previewTask = nil
+    }
+
+    private func installKeyboardMonitor() {
+        keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            let keyCode = event.keyCode
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let handled = MainActor.assumeIsolated {
+                let editing = Self.isEditingText(NSApp.keyWindow?.firstResponder)
+                let shouldToggle = SpacebarGate.shouldTogglePlayback(
+                    keyCode: keyCode,
+                    hasCommand: flags.contains(.command),
+                    hasControl: flags.contains(.control),
+                    hasOption: flags.contains(.option),
+                    isEditingText: editing,
+                    videoLoaded: self.videoLoaded
+                )
+                if shouldToggle {
+                    self.togglePlayback()
+                }
+                return shouldToggle
+            }
+            return handled ? nil : event
+        }
+    }
+
+    static func isEditingText(_ responder: NSResponder?) -> Bool {
+        if responder is NSTextView { return true }
+        if responder is NSTextField { return true }
+        if let textView = responder as? NSTextView, textView.isFieldEditor { return true }
+        return false
     }
 }
 

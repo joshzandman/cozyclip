@@ -7,9 +7,10 @@ public struct MediaMetadata: Equatable, Sendable {
     public var width: Int?
     public var height: Int?
     public var fps: Double?
-    public var previewURL: URL
+    public var previewURL: URL?
     public var previewHeaders: [String: String]
     public var webpageURL: URL
+    public var needsLocalPreview: Bool
 
     public init(
         id: String,
@@ -18,9 +19,10 @@ public struct MediaMetadata: Equatable, Sendable {
         width: Int?,
         height: Int?,
         fps: Double?,
-        previewURL: URL,
+        previewURL: URL?,
         previewHeaders: [String: String],
-        webpageURL: URL
+        webpageURL: URL,
+        needsLocalPreview: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -31,6 +33,7 @@ public struct MediaMetadata: Equatable, Sendable {
         self.previewURL = previewURL
         self.previewHeaders = previewHeaders
         self.webpageURL = webpageURL
+        self.needsLocalPreview = needsLocalPreview
     }
 
     public var resolutionLabel: String {
@@ -74,13 +77,10 @@ public enum MetadataParser {
         let topHeaders = stringDictionary(json["http_headers"])
         let formats = json["formats"] as? [[String: Any]] ?? []
 
-        guard let preview = pickPreviewFormat(from: formats, topLevelURL: json["url"] as? String, topHeaders: topHeaders) else {
-            throw CozyClipError.invalidMetadata("No playable preview stream was found.")
-        }
-
-        let width = intValue(json["width"]) ?? preview.width
-        let height = intValue(json["height"]) ?? preview.height
-        let fps = doubleValue(json["fps"]) ?? preview.fps
+        let preview = PreviewStreamSelector.select(from: formats, topHeaders: topHeaders)
+        let width = intValue(json["width"]) ?? preview?.width
+        let height = intValue(json["height"]) ?? preview?.height
+        let fps = doubleValue(json["fps"]) ?? preview?.fps
 
         return MediaMetadata(
             id: id,
@@ -89,75 +89,11 @@ public enum MetadataParser {
             width: width,
             height: height,
             fps: fps,
-            previewURL: preview.url,
-            previewHeaders: preview.headers,
-            webpageURL: webpage
+            previewURL: preview?.url,
+            previewHeaders: preview?.headers ?? PreviewStreamSelector.mergedHeaders(topHeaders),
+            webpageURL: webpage,
+            needsLocalPreview: preview == nil
         )
-    }
-
-    private struct PreviewChoice {
-        var url: URL
-        var headers: [String: String]
-        var width: Int?
-        var height: Int?
-        var fps: Double?
-        var score: Int
-    }
-
-    private static func pickPreviewFormat(
-        from formats: [[String: Any]],
-        topLevelURL: String?,
-        topHeaders: [String: String]
-    ) -> PreviewChoice? {
-        var choices: [PreviewChoice] = []
-
-        for format in formats {
-            guard let urlString = format["url"] as? String, let url = URL(string: urlString) else { continue }
-            let scheme = url.scheme?.lowercased() ?? ""
-            guard scheme == "http" || scheme == "https" else { continue }
-
-            let vcodec = (format["vcodec"] as? String)?.lowercased() ?? "none"
-            let acodec = (format["acodec"] as? String)?.lowercased() ?? "none"
-            let hasVideo = vcodec != "none" && vcodec != "null"
-            guard hasVideo else { continue }
-
-            let hasAudio = acodec != "none" && acodec != "null"
-            let ext = (format["ext"] as? String)?.lowercased() ?? ""
-            let proto = (format["protocol"] as? String)?.lowercased() ?? ""
-            let height = intValue(format["height"]) ?? 0
-            let isHLS = proto.contains("m3u8") || ext == "m3u8"
-            let isMP4 = ext == "mp4" || ext == "m4v"
-
-            var score = 0
-            if hasAudio { score += 400 }
-            if isHLS { score += 220 }
-            if isMP4 { score += 160 }
-            if proto.hasPrefix("http") { score += 40 }
-            if height > 0 && height <= 1080 { score += height }
-            if height > 1080 { score += 1080 - (height - 1080) / 10 }
-            if hasAudio && isMP4 { score += 80 }
-
-            let headers = stringDictionary(format["http_headers"]).merging(topHeaders) { current, _ in current }
-            choices.append(
-                PreviewChoice(
-                    url: url,
-                    headers: headers,
-                    width: intValue(format["width"]),
-                    height: intValue(format["height"]),
-                    fps: doubleValue(format["fps"]),
-                    score: score
-                )
-            )
-        }
-
-        if let best = choices.max(by: { $0.score < $1.score }) {
-            return best
-        }
-
-        if let topLevelURL, let url = URL(string: topLevelURL) {
-            return PreviewChoice(url: url, headers: topHeaders, width: nil, height: nil, fps: nil, score: 0)
-        }
-        return nil
     }
 
     private static func doubleValue(_ value: Any?) -> Double? {

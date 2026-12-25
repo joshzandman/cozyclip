@@ -21,7 +21,7 @@ open CozyClip.app
 ## Use
 
 1. Paste a YouTube link and click **Fetch**.
-2. Preview the video, drag the In / Out handles, and optionally enable fade.
+2. Preview the video, drag the In / Out handles, and optionally enable fade. Press Space to play or pause once the preview is loaded.
 3. Choose **Video (MP4)** or **Audio Only** (`MP3`, `WAV`, `M4A`).
 4. Click **Download Clip**. Trimmed exports download only the selected section, then `ffmpeg` does a frame-accurate trim and optional fade.
 
