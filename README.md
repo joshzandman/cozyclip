@@ -12,6 +12,12 @@ A personal native macOS app for previewing, trimming, and saving YouTube clips l
 - **Optional Fade In / Out to Black** — clean, configurable fade-in and fade-out baked right into the clip (video + audio).
 - **100% local native macOS app** — fast SwiftUI interface backed by your local `yt-dlp` and `ffmpeg`; nothing is uploaded to any server.
 
+## Quick Install
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/joshzandman/cozyclip/main/install.sh | bash
+```
+
 ## Requirements
 
 - macOS 14 or later, Apple Silicon
@@ -20,6 +26,8 @@ A personal native macOS app for previewing, trimming, and saving YouTube clips l
 - `yt-dlp` and `ffmpeg` (installed by `./setup.sh`)
 
 ## Setup
+
+Manual build, if you already cloned the repo:
 
 ```bash
 ./setup.sh
