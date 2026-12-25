@@ -1,0 +1,11 @@
+.build/
+.swiftpm/
+DerivedData/
+CozyClip.app/
+*.app
+*.xcuserstate
+xcuserdata/
+.DS_Store
+Resources/AppIcon.iconset/
+Resources/AppIcon-1024.png
+*.dSYM/
