@@ -1,6 +1,6 @@
 # CozyClip
 
-![CozyClip for macOS](docs/cozyclip-screenshot.png)
+![CozyClip for macOS](docs/cozyclip-hero.png)
 
 A personal native macOS app for previewing, trimming, and saving YouTube clips locally. CozyClip is a local wrapper around `yt-dlp` and `ffmpeg` for content you have rights to save.
 
