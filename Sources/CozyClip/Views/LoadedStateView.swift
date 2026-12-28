@@ -43,6 +43,7 @@ private struct LoadedStateContent: View {
                         .font(.system(size: 12))
                         .foregroundStyle(.white.opacity(0.85))
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
             }
             previewChrome

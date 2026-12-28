@@ -143,6 +143,30 @@ final class PlaybackAndPreviewTests: XCTestCase {
         XCTAssertEqual(selected?.headers["User-Agent"], "TestAgent")
     }
 
+    func testMergedHeadersDropNavigationHeadersAndKeepMediaHeaders() {
+        let merged = PreviewStreamSelector.mergedHeaders([
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "SEC-FETCH-MODE": "navigate",
+            "Sec-Fetch-Dest": "document",
+            "sec-fetch-site": "none",
+            "User-Agent": "TestAgent",
+            "Referer": "https://www.youtube.com/",
+            "Accept-Language": "en-US,en;q=0.9",
+            "Cookie": "VISITOR_INFO1_LIVE=abc"
+        ])
+
+        XCTAssertNil(merged["Accept"])
+        XCTAssertNil(merged["SEC-FETCH-MODE"])
+        XCTAssertNil(merged["Sec-Fetch-Dest"])
+        XCTAssertNil(merged["sec-fetch-site"])
+        XCTAssertFalse(merged.keys.contains { $0.lowercased() == "accept" })
+        XCTAssertFalse(merged.keys.contains { $0.lowercased().hasPrefix("sec-fetch-") })
+        XCTAssertEqual(merged["User-Agent"], "TestAgent")
+        XCTAssertEqual(merged["Referer"], "https://www.youtube.com/")
+        XCTAssertEqual(merged["Accept-Language"], "en-US,en;q=0.9")
+        XCTAssertEqual(merged["Cookie"], "VISITOR_INFO1_LIVE=abc")
+    }
+
     func testMetadataParserMarksLocalPreviewWhenNoCompatibleStream() throws {
         let json = """
         {
