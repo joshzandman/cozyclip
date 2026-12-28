@@ -60,9 +60,11 @@ public final class ExportPipeline: @unchecked Sendable {
 
         let download = try session.run(
             executable: ytdlp,
-            arguments: CommandBuilder.previewDownloadArguments(
-                url: url.absoluteString,
-                outputTemplate: workDirectory.appendingPathComponent("preview.%(ext)s").path
+            arguments: ytdlpArguments(
+                CommandBuilder.previewDownloadArguments(
+                    url: url.absoluteString,
+                    outputTemplate: workDirectory.appendingPathComponent("preview.%(ext)s").path
+                )
             )
         )
         if download.exitCode != 0 {
@@ -107,7 +109,7 @@ public final class ExportPipeline: @unchecked Sendable {
         }
         let result = try session.run(
             executable: ytdlp,
-            arguments: CommandBuilder.metadataArguments(url: url.absoluteString)
+            arguments: ytdlpArguments(CommandBuilder.metadataArguments(url: url.absoluteString))
         )
         if result.exitCode != 0 {
             throw CozyClipError.processFailed(Self.friendlyToolError(result, fallback: "Could not fetch that YouTube link."))
@@ -139,11 +141,13 @@ public final class ExportPipeline: @unchecked Sendable {
 
         let download = try session.run(
             executable: ytdlp,
-            arguments: CommandBuilder.downloadArguments(
-                url: request.url,
-                outputTemplate: downloadTemplate,
-                trim: request.trim,
-                mode: request.mode
+            arguments: ytdlpArguments(
+                CommandBuilder.downloadArguments(
+                    url: request.url,
+                    outputTemplate: downloadTemplate,
+                    trim: request.trim,
+                    mode: request.mode
+                )
             ),
             onStdoutLine: { line in
                 if let percent = ProgressParser.ytdlpPercent(from: line) {
@@ -364,6 +368,10 @@ public final class ExportPipeline: @unchecked Sendable {
         }
 
         throw CozyClipError.exportFailed(lastError)
+    }
+
+    private func ytdlpArguments(_ arguments: [String]) -> [String] {
+        CommandBuilder.withFFmpegLocation(arguments, ffmpegPath: tools.ffmpeg)
     }
 
     private func downloadStatus(for request: ExportRequest) -> String {

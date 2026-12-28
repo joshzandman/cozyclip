@@ -1,0 +1,72 @@
+name: Release DMG
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install test dependencies
+        run: brew install ffmpeg
+
+      - name: Run tests
+        run: swift test
+
+      - name: Build DMG
+        run: ./build-dmg.sh
+
+      - name: Verify bundled binaries
+        run: |
+          set -euo pipefail
+          BIN="CozyClip.app/Contents/Resources/bin"
+          for binary in "$BIN/yt-dlp" "$BIN/ffmpeg" "$BIN/ffprobe"; do
+            echo "otool -L $binary"
+            otool -L "$binary"
+            if otool -L "$binary" | grep -q '/opt/homebrew'; then
+              echo "error: $binary has a Homebrew dependency"
+              exit 1
+            fi
+            unexpected="$(otool -L "$binary" | awk '/^\t/ { print $1 }' | grep -Ev '^/(usr/lib|System/Library)/' || true)"
+            if [[ -n "$unexpected" ]]; then
+              echo "error: $binary links non-system libraries:"
+              echo "$unexpected"
+              exit 1
+            fi
+          done
+          "$BIN/ffmpeg" -version
+          "$BIN/ffprobe" -version
+          "$BIN/yt-dlp" --ffmpeg-location "$BIN" --version
+          test -f CozyClip.dmg
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CozyClip.dmg
+          path: CozyClip.dmg
+
+      - name: Attach DMG to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" CozyClip.dmg --clobber
+            else
+              gh release create "$TAG" CozyClip.dmg --generate-notes --title "$TAG"
+            fi
+          else
+            TAG="dmg-${GITHUB_RUN_NUMBER}"
+            gh release create "$TAG" CozyClip.dmg --prerelease --title "CozyClip DMG ${TAG}" --notes "Manual DMG build from ${GITHUB_SHA}."
+          fi
