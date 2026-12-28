@@ -58,7 +58,15 @@ public final class ProcessSession: @unchecked Sendable {
         }
 
         var environment = ProcessInfo.processInfo.environment
-        let extraPath = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+        var extraPath = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+        if let bundledBin = DependencyLocator.bundledBinDirectory()?.path,
+           FileManager.default.fileExists(atPath: bundledBin) {
+            extraPath = bundledBin + ":" + extraPath
+        }
+        let executableDirectory = (executable as NSString).deletingLastPathComponent
+        if !executableDirectory.isEmpty {
+            extraPath = executableDirectory + ":" + extraPath
+        }
         if let existing = environment["PATH"], !existing.isEmpty {
             environment["PATH"] = extraPath + ":" + existing
         } else {

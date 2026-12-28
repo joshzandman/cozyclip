@@ -6,6 +6,17 @@ public enum VideoEncoder: String, Equatable, Sendable {
 }
 
 public enum CommandBuilder {
+    /// Prefix `yt-dlp` arguments with `--ffmpeg-location` so bundled `ffmpeg`/`ffprobe` are found.
+    public static func withFFmpegLocation(_ arguments: [String], ffmpegPath: String?) -> [String] {
+        guard let ffmpegPath, !ffmpegPath.isEmpty else { return arguments }
+        let directory = (ffmpegPath as NSString).deletingLastPathComponent
+        guard !directory.isEmpty else { return arguments }
+        if arguments.contains("--ffmpeg-location") {
+            return arguments
+        }
+        return ["--ffmpeg-location", directory] + arguments
+    }
+
     public static func metadataArguments(url: String) -> [String] {
         [
             "--no-playlist",

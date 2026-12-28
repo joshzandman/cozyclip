@@ -10,6 +10,43 @@ final class CommandBuilderTests: XCTestCase {
         XCTAssertEqual(args.last, "https://youtu.be/dQw4w9wgGcQ")
     }
 
+    func testFFmpegLocationIsForwardedToYTDLPFromBundledBin() {
+        let ffmpegPath = "/Applications/CozyClip.app/Contents/Resources/bin/ffmpeg"
+        let metadata = CommandBuilder.withFFmpegLocation(
+            CommandBuilder.metadataArguments(url: "https://youtu.be/dQw4w9wgGcQ"),
+            ffmpegPath: ffmpegPath
+        )
+        XCTAssertEqual(Array(metadata.prefix(2)), ["--ffmpeg-location", "/Applications/CozyClip.app/Contents/Resources/bin"])
+        XCTAssertEqual(metadata.last, "https://youtu.be/dQw4w9wgGcQ")
+
+        let preview = CommandBuilder.withFFmpegLocation(
+            CommandBuilder.previewDownloadArguments(
+                url: "https://youtu.be/dQw4w9wgGcQ",
+                outputTemplate: "/tmp/preview.%(ext)s"
+            ),
+            ffmpegPath: ffmpegPath
+        )
+        XCTAssertEqual(Array(preview.prefix(2)), ["--ffmpeg-location", "/Applications/CozyClip.app/Contents/Resources/bin"])
+
+        let download = CommandBuilder.withFFmpegLocation(
+            CommandBuilder.downloadArguments(
+                url: "https://youtu.be/dQw4w9wgGcQ",
+                outputTemplate: "/tmp/source.%(ext)s",
+                trim: trim,
+                mode: .videoMP4
+            ),
+            ffmpegPath: ffmpegPath
+        )
+        XCTAssertEqual(Array(download.prefix(2)), ["--ffmpeg-location", "/Applications/CozyClip.app/Contents/Resources/bin"])
+        XCTAssertTrue(download.contains("--download-sections"))
+    }
+
+    func testFFmpegLocationIsOmittedWhenFFmpegIsMissing() {
+        let args = CommandBuilder.metadataArguments(url: "https://youtu.be/dQw4w9wgGcQ")
+        XCTAssertEqual(CommandBuilder.withFFmpegLocation(args, ffmpegPath: nil), args)
+        XCTAssertFalse(CommandBuilder.withFFmpegLocation(args, ffmpegPath: nil).contains("--ffmpeg-location"))
+    }
+
     func testDownloadSectionsAreIncludedWhenTrimmed() {
         let args = CommandBuilder.downloadArguments(
             url: "https://youtu.be/dQw4w9wgGcQ",
