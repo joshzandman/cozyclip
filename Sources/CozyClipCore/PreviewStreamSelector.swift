@@ -81,7 +81,12 @@ public enum PreviewStreamSelector {
         if result["Referer"] == nil {
             result["Referer"] = "https://www.youtube.com/"
         }
-        return result
+
+        // yt-dlp navigation headers can break AVPlayer media byte-range requests.
+        let blocked = Set(["accept", "sec-fetch-mode", "sec-fetch-dest", "sec-fetch-site"])
+        return result.filter { key, _ in
+            !blocked.contains(key.lowercased())
+        }
     }
 
     private static func compatibleStream(from format: [String: Any], topHeaders: [String: String]) -> PreviewStream? {
